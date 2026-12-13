@@ -7,6 +7,7 @@ from ..encoders.text import TextEncoder, tokenize_modelnet40
 from ..encoders.visual import ModifiedResNet
 from ..encoders.weights import load_tower
 from ..geometry.views import project_views
+from ..projection_settings import TABLE1
 
 
 def normalize(x):
@@ -15,33 +16,44 @@ def normalize(x):
 
 PROTOCOLS = {
     "repo": (128, (1, 1, 1, 1, 1, 1)),
-    "table1": (121, (3, 9, 5, 4, 5, 4)),
+    "table1": (TABLE1["modelnet40"].resolution, TABLE1["modelnet40"].weights),
 }
 
 
 class ZeroShotPointCLIP:
-    def __init__(self, weight_file, classes, upstream, protocol="repo"):
+    def __init__(self, weight_file, classes, upstream, protocol="repo", *, dataset="modelnet40",
+                 eager_pixel_rounding=False, backbone="RN50"):
         self.resolution, self.relative_weights = PROTOCOLS[protocol]
+        self.distance = 1.6
+        if protocol == "table1":
+            self.resolution, self.distance, self.relative_weights = TABLE1[dataset]
+        self.eager_pixel_rounding = eager_pixel_rounding
         self.view_weights = jt.array(self.relative_weights).float32().reshape(1, 6, 1)
-        self.visual = ModifiedResNet()
-        text = TextEncoder()
+        self.visual = ModifiedResNet(backbone)
+        self.feature_dim = self.visual.output_dim
+        text = TextEncoder(embed_dim=self.feature_dim)
         with np.load(weight_file, allow_pickle=False) as weights:
             load_tower(self.visual, weights, "visual.")
             load_tower(text, weights, "")
             self.scale = float(np.exp(weights["logit_scale"].astype(np.float32)).item())
         self.tokens = tokenize_modelnet40(classes, upstream)
         self.text_raw = text(self.tokens).sync()
-        # The same 40 prompts apply to every object. Encode just once per run.
         self.class_vectors = normalize(self.text_raw.repeat(1, 6)).sync()
 
-    def __call__(self, points):
-        depths = project_views(points, resolution=self.resolution)
+    def __call__(self, points, *, return_depth=False):
+        # 把每个点云投影成 6 张深度图
+        depths = project_views(points, resolution=self.resolution, distance=self.distance,
+                               eager_pixel_rounding=self.eager_pixel_rounding)
+        # 把深度图整理成 CLIP 能接收的格式
         maps = nn.interpolate(depths.unsqueeze(1), size=(224, 224), mode="bilinear",
                               align_corners=True)
         images = maps.repeat(1, 3, 1, 1)
+        # 为每个视角提取一个视觉向量
         visual = self.visual(images)
-        # Normalize each view before concatenating, exactly as in the upstream code.
-        features = normalize(visual).reshape(points.shape[0], 6, 1024)
-        weighted = (features * self.view_weights).reshape(points.shape[0], 6 * 1024)
+        features = normalize(visual).reshape(points.shape[0], 6, self.feature_dim)
+        # 按视角加权，再和类别文本计算匹配分数
+        weighted = (features * self.view_weights).reshape(points.shape[0], 6 * self.feature_dim)
         scores = (self.scale * weighted) @ self.class_vectors.transpose(1, 0)
+        if return_depth:
+            return scores, features, depths
         return scores, features

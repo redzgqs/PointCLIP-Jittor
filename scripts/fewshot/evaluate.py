@@ -15,7 +15,8 @@ from scripts.fewshot.protocol import cosines, finite, load_cache, performance, r
 
 def score_heads(views, text, scale, checkpoints):
     import jittor as jt
-    from pointclip_jittor.models.adapter import InterViewAdapter, class_weights, load_adapter_npz, score_views
+    from pointclip_jittor.models.adapter import InterViewAdapter, load_adapter_npz
+    from pointclip_jittor.models.fewshot import class_weights, score_views
 
     scores = {}
     with jt.no_grad():

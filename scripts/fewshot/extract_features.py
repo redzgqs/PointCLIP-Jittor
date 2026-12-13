@@ -8,7 +8,6 @@ import sys
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-import h5py
 import numpy as np
 
 from scripts import ROOT
@@ -43,6 +42,8 @@ def select_records(split, classes, train_list):
 
 def read_points(records):
     # Group disk reads by shard, then return each object in the manifest's order.
+    import h5py
+
     by_shard = defaultdict(list)
     for dst, (_, _, shard, row) in enumerate(records):
         by_shard[shard].append((dst, row))
@@ -98,7 +99,7 @@ def write_cache(path, values):
         temporary.unlink(missing_ok=True)
 
 
-def encode_points(jt, visual, project_views, points, args, seed):
+def encode_points(jt, model, points, args, seed):
     if seed is not None:
         points = points.copy()
         augment(points, seed, args.start)
@@ -107,12 +108,11 @@ def encode_points(jt, visual, project_views, points, args, seed):
     started = perf_counter()
     for start in range(0, len(points), args.batch_size):
         end = min(len(points), start + args.batch_size)
-        depth_batch = project_views(jt.array(points[start:end])).reshape((end - start) * 10, 224, 224)
+        view_features, depth_batch = model.encode_views(jt.array(points[start:end]))
         if args.split == "chair":
             output["points"] = points[0]
             output["depths"] = depth_batch.numpy().copy()
-        images = depth_batch.unsqueeze(1).repeat(1, 3, 1, 1)
-        features[start:end] = visual(images).numpy().reshape(end - start, 10, 512)
+        features[start:end] = view_features.numpy()
         if start == 0 or end % (25 * args.batch_size) == 0 or end == len(points):
             print(f"{args.split} rows {args.start}:{args.start+len(points)} seed {seed}: encoded "
                   f"{end}/{len(points)} in {perf_counter()-started:.1f}s", flush=True)
@@ -177,28 +177,19 @@ def main():
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     import jittor as jt
     sys.path.insert(0, str(ROOT / "src"))
-    from pointclip_jittor.geometry.views import project_fewshot_views
-    from pointclip_jittor.encoders.text import FEWSHOT_TEMPLATE, TextEncoder, tokenize_modelnet40
-    from pointclip_jittor.encoders.visual import ModifiedResNet
-    from pointclip_jittor.encoders.weights import load_tower
+    from pointclip_jittor.models.fewshot import FewShotPointCLIP
 
     jt.flags.use_cuda = 1
     jt.flags.use_tensorcore = 1
     with jt.no_grad():
-        visual = ModifiedResNet("RN101")
-        text = TextEncoder(embed_dim=512)
-        with np.load(ROOT / "weights/clip/RN101.npz", allow_pickle=False) as weights:
-            load_tower(visual, weights, "visual.")
-            load_tower(text, weights, "")
-            common["logit_scale"] = np.exp(weights["logit_scale"].astype(np.float32)).reshape(())
-        tokens = tokenize_modelnet40(classes, ROOT / "reference/upstream/PointCLIP", FEWSHOT_TEMPLATE)
-        common["text"] = text(tokens).numpy().copy()
-        common["tokens"] = tokens.numpy().copy()
+        model = FewShotPointCLIP(ROOT / "weights/clip/RN101.npz", classes, ROOT / "reference/upstream/PointCLIP")
+        common["logit_scale"] = np.float32(model.scale)
+        common["text"] = model.text_raw.numpy().copy()
+        common["tokens"] = model.tokens.numpy().copy()
         if common["text"].shape != (40, 512) or not np.isfinite(common["text"]).all():
             raise ValueError("Invalid RN101 text embeddings")
-        del text
         for seed, path in pending:
-            values = encode_points(jt, visual, project_fewshot_views, points, args, seed)
+            values = encode_points(jt, model, points, args, seed)
             write_cache(path, {**common, **values})
             print(f"Saved {values['features'].shape} raw visual features to {path}", flush=True)
             del values

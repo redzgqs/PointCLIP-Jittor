@@ -21,6 +21,10 @@ __pycache__/
 # Editor settings and local environment
 /.vscode/
 /.idea/
+*.code-workspace
+# Local reading indexes for this checkout and the optional upstream clone
+/docs/local-file-index.md
+/docs/upstream-file-index.md
 .env
 .env.*
 *.pem

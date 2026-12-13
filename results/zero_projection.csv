@@ -1,0 +1,4 @@
+dataset,objects,views,resolution,mask_xor_pixels,max_abs_depth,rtol,atol,depth_mismatch_views
+ModelNet10,908,5448,100,0,7.152557373046875e-07,1e-05,1e-06,0
+ScanObjectNN PB_T50_RS,2882,17292,196,0,8.344650268554688e-07,1e-05,1e-06,0
+ScanObjectNN OBJ_BG,581,3486,196,0,7.152557373046875e-07,1e-05,1e-06,0

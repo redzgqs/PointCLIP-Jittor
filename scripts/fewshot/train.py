@@ -36,9 +36,9 @@ def main():
     os.environ.setdefault("cache_name", "pointclip_projection")
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     import jittor as jt
-    from jittor import nn
     sys.path.insert(0, str(ROOT / "src"))
-    from pointclip_jittor.models.adapter import InterViewAdapter, class_weights, score_views
+    from pointclip_jittor.models.adapter import InterViewAdapter
+    from pointclip_jittor.models.fewshot import class_weights, score_views, smooth_loss
 
     jt.flags.use_cuda = 1
     jt.flags.use_tensorcore = 1
@@ -60,11 +60,11 @@ def main():
         writer = csv.writer(fp)
         writer.writerow(("sample_id", "label"))
         writer.writerows(zip(ids, labels))
-    model = InterViewAdapter()
-    model.train()
+    adapter = InterViewAdapter()
+    adapter.train()
     text_weights = class_weights(jt.array(text)).stop_grad().sync()
     lr = jt.array([1e-5]).float32().stop_grad()
-    params = [p for p in model.parameters() if not p.is_stop_grad()]
+    params = [p for p in adapter.parameters() if not p.is_stop_grad()]
     optimizer = jt.optim.SGD(params, lr=lr, momentum=0.9, weight_decay=5e-4)
     batch_size, n = 32, len(labels)
     started = perf_counter()
@@ -93,13 +93,10 @@ def main():
             total_correct = 0
             for start in range(0, n, batch_size):
                 batch = order[start:start + batch_size]
-                image = jt.array(views[variant[batch], batch]).stop_grad()
+                view_features = jt.array(views[variant[batch], batch]).stop_grad()
                 target = jt.array(labels[batch])
-                logits = score_views(image, text_weights, scale, adapter=model)
-                log_probs = nn.log_softmax(logits, dim=1)
-                positive = log_probs.gather(1, target.reshape(-1, 1)).reshape(-1)
-                # Target gets 0.8; each other class gets 0.2/39 (authors' smooth_loss).
-                loss = -(0.8 * positive + (0.2 / 39) * (log_probs.sum(1) - positive)).mean()
+                logits = score_views(view_features, text_weights, scale, adapter)
+                loss = smooth_loss(logits, target)
                 correct = (jt.argmax(logits, dim=1)[0] == target).sum()
                 optimizer.step(loss)
                 total_loss += loss.item() * len(batch)
@@ -115,8 +112,8 @@ def main():
             if epoch in (1, 2, args.epochs) or epoch % 10 == 0:
                 print(f"Epoch {epoch}/{args.epochs} loss={mean_loss:.4f} "
                       f"train_top1={100*total_correct/n:.2f}% time={elapsed:.1f}s", flush=True)
-    model.eval()
-    state = {name: value.numpy() for name, value in model.state_dict().items()}
+    adapter.eval()
+    state = {name: value.numpy() for name, value in adapter.state_dict().items()}
     if not all(np.isfinite(value).all() for value in state.values()):
         raise FloatingPointError("Non-finite values in trained adapter")
     temporary = args.output / "adapter.partial.npz"

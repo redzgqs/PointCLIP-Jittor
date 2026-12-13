@@ -1,0 +1,5 @@
+﻿backbone,input,objects,jittor_correct,pytorch_correct,jittor_top1_percent,pytorch_top1_percent,jittor_minus_pytorch_pp,matching_predictions,agreement_percent,jittor_only_correct,pytorch_only_correct,both_correct,both_wrong,paired_mcnemar_p_two_sided
+RN50,baseline,908,198,198,21.8062,21.8062,0.0,880,96.9163,2,2,196,708,1.0
+RN101,baseline,908,106,105,11.674,11.5639,0.1101,899,99.0088,2,1,104,801,1.0
+RN50,h5,908,242,239,26.652,26.3216,0.3304,893,98.348,4,1,238,665,0.375
+RN50,h5_native,908,244,249,26.8722,27.4229,-0.5507,889,97.9075,1,6,243,658,0.125

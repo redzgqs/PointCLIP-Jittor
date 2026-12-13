@@ -8,7 +8,6 @@ from pathlib import Path
 import sys
 from time import perf_counter
 
-import h5py
 import numpy as np
 
 from scripts import ROOT
@@ -16,6 +15,8 @@ from scripts.modelnet40 import DATA, shard_index_files
 
 
 def test_batches(batch_size, limit):
+    import h5py
+
     count = 0
     for path, names in shard_index_files("test"):
         with h5py.File(path, "r") as shard:

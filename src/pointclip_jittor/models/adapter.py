@@ -1,11 +1,12 @@
-"""PointCLIP V1 inter-view adapter and matched RN101 classification heads."""
+"""PointCLIP V1 trainable inter-view adapter and checkpoint loader."""
 import jittor as jt
 from jittor import nn
 import numpy as np
 
 
-VIEWS = 10
-CHANNELS = 512
+from .fewshot import CHANNELS, VIEWS
+# Preserve the original imports used by earlier experiment notebooks.
+from .fewshot import class_weights, score_views, unit_rows
 
 
 class BatchNormFeatures(nn.BatchNorm1d):
@@ -55,28 +56,6 @@ class InterViewAdapter(nn.Module):
         identity = views.reshape(views.shape[0], VIEWS * CHANNELS)
         global_feature = self.global_f(views * self.fusion_ratio.reshape(1, VIEWS, 1))
         return self.view_f(global_feature) * 0.6 + identity * 0.4
-
-
-def unit_rows(x):
-    return x / (x * x).sum(dim=-1, keepdims=True).sqrt()
-
-
-def class_weights(text):
-    """Apply the few-shot text template upstream, then share it across the ten views."""
-    if tuple(text.shape) != (40, CHANNELS):
-        raise ValueError("Expected 40 unnormalized RN101 text features of width 512")
-    return unit_rows(text.repeat(1, VIEWS))
-
-
-def score_views(features, text, logit_scale, adapter=None):
-    """Use the same normalization and scoring regardless of which adapter is selected."""
-    weights = class_weights(text) if text.shape[1] == CHANNELS else text
-    if tuple(weights.shape) != (40, VIEWS * CHANNELS):
-        raise ValueError("Expected text [40,512] or normalized repeated embeddings [40,5120]")
-    if features.ndim != 3 or tuple(features.shape[1:]) != (VIEWS, CHANNELS):
-        raise ValueError("Expected raw RN101 view features [batch,10,512]")
-    image = features.reshape(features.shape[0], VIEWS * CHANNELS) if adapter is None else adapter(features)
-    return (unit_rows(image) * logit_scale) @ weights.transpose(1, 0)
 
 
 def load_adapter_npz(model, path):
