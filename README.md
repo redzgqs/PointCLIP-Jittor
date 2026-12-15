@@ -7,4 +7,6 @@
 
 在 ModelNet40 的 16-shot 实验中，两个框架使用相同的冻结特征独立训练适配器，Top-1 准确率分别为 **Jittor 85.33%** 和 **PyTorch 85.05%**。
 
+在同一批样本上做 [16-shot 在线训练](tools/online_rn101/) 时，每轮都从原始点云重新投影并用冻结的 RN101 编码。训练 250 轮后，Jittor 测试 Top-1 为 **85.41%**（33 分 22 秒），PyTorch 为 **84.52%**（46 分 54 秒）。两者各用一张 RTX 3090 训练一次，计时包含末轮权重保存。
+
 [复现指南](docs/reproduction.md) · [源码导读](docs/code-walkthrough.md) · [实验结果](results/)

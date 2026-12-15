@@ -240,6 +240,10 @@ CUDA_VISIBLE_DEVICES=0 CUDA_LAUNCH_BLOCKING=1 .venv/bin/python -m scripts.pytorc
 
 `run.sh all` 先生成十视角椅子对照，再评估作者权重和无适配器的结果，最后训练 16-shot 适配器。Jittor 为 250 轮增强生成一次冻结特征缓存（约 3.1 GiB）。一张卡即可分阶段运行，多卡时可将第一条命令末尾改为 `all 0 1 2 3`，分担特征提取工作。后续四档 Jittor 和五档 PyTorch 共用 `.cache/fewshot-rn101/`，各档训练日志在 `training/history.csv`，末轮测试指标在 `eval/metrics.json`。PyTorch 的原始点云重评命令需要先生成五个 `training/adapter.pt`。[训练顺序](../scripts/fewshot/run.sh) · [原始点云重评](../scripts/pytorch/fewshot_raw.py)
 
+### 从原始点云在线训练 16-shot
+
+完成上文的软件环境、作者代码、ModelNet40 和 RN101 权重准备后，可直接按 [在线训练说明](../tools/online_rn101/) 运行，无需先生成冻结特征缓存。两框架使用同一份 640 个物体的训练清单，每轮重新增强、投影和编码，只更新适配器。[训练与测试汇总](../results/online_rn101/summary.csv) · [250 轮记录](../results/online_rn101/history.csv) · [训练曲线](../results/figures/online_training.png)
+
 ## 怎样核对自己的结果
 
 | 想核对的量 | 仓库发布的实测值或记录 | 对应的实验条件 |
